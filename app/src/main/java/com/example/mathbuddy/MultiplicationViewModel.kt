@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
-import kotlin.random.Random
 
 data class MultiplicationQuestion(
     val multiplicand: Int,
@@ -38,7 +37,7 @@ sealed interface PracticeStage {
 }
 
 data class MultiplicationUiState(
-    val question: MultiplicationQuestion = MultiplicationQuestion(2, 3),
+    val question: MultiplicationQuestion = MultiplicationQuestion(2, 1),
     val stage: PracticeStage = PracticeStage.SpeakingQuestion,
     val score: Int = 0,
     val questionsAttempted: Int = 0
@@ -135,11 +134,11 @@ object NumberParser {
             "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
             "seventeen", "eighteen", "nineteen"
         )
-        val tens = arrayOf("", "", "twenty", "thirty", "forty", "fifty")
+        val tens = arrayOf("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
         return when {
             number < 20 -> ones.getOrElse(number) { number.toString() }
-            number == 50 -> "fifty"
-            number < 50 -> {
+            number == 100 -> "one hundred"
+            number < 100 -> {
                 val t = tens[number / 10]
                 val o = number % 10
                 if (o == 0) t else "$t ${ones[o]}"
@@ -157,10 +156,15 @@ class MultiplicationViewModel(application: Application) : AndroidViewModel(appli
         private const val LISTENING_WINDOW_MS = 4500L
         private const val POST_TTS_PAUSE_MS = 1000L
         private const val AUTO_NEXT_DELAY_MS = 2000L
+
+        const val MIN_TABLE = 2
+        const val MAX_TABLE = 10
+        const val MIN_MULTIPLIER = 1
+        const val MAX_MULTIPLIER = 10
     }
 
     private val _uiState = MutableStateFlow(
-        MultiplicationUiState(question = generateGrade1Question())
+        MultiplicationUiState(question = MultiplicationQuestion(MIN_TABLE, MIN_MULTIPLIER))
     )
     val uiState: StateFlow<MultiplicationUiState> = _uiState.asStateFlow()
 
@@ -187,7 +191,7 @@ class MultiplicationViewModel(application: Application) : AndroidViewModel(appli
                 ) {
                     tts?.setLanguage(Locale.ENGLISH)
                 }
-                tts?.setSpeechRate(0.88f) // Slightly slower, clearer pace for 6–7 year olds
+                tts?.setSpeechRate(0.88f)
                 tts?.setPitch(1.05f)
                 setupTtsListener()
                 isTtsReady = true
@@ -207,13 +211,11 @@ class MultiplicationViewModel(application: Application) : AndroidViewModel(appli
                 viewModelScope.launch {
                     when (utteranceId) {
                         UTTERANCE_QUESTION -> {
-                            // 1-second pause after speaking question before activating mic
                             delay(POST_TTS_PAUSE_MS)
                             startListeningWindow()
                         }
 
                         UTTERANCE_FEEDBACK -> {
-                            // 2-second delay after speaking answer before moving to next question
                             delay(AUTO_NEXT_DELAY_MS)
                             nextQuestion()
                         }
@@ -244,15 +246,25 @@ class MultiplicationViewModel(application: Application) : AndroidViewModel(appli
             }
         }
     }
-
-        fun generateGrade1Question(previous: MultiplicationQuestion? = null): MultiplicationQuestion {
-        var candidate: MultiplicationQuestion
-        do {
-            val table = Random.nextInt(1, 6)       // Tables 1 to 5
-            val multiplier = Random.nextInt(1, 11) // Multiplied by 1 to 10
-            candidate = MultiplicationQuestion(table, multiplier)
-        } while (candidate == previous)
-        return candidate
+    fun getNextSequentialQuestion(current: MultiplicationQuestion): MultiplicationQuestion {
+        return when {
+            current.multiplier < MAX_MULTIPLIER -> {
+                current.copy(multiplier = current.multiplier + 1)
+            }
+            current.multiplicand < MAX_TABLE -> {
+                MultiplicationQuestion(
+                    multiplicand = current.multiplicand + 1,
+                    multiplier = MIN_MULTIPLIER
+                )
+            }
+            else -> {
+                // Completed 10 x 10; loop back to 2 x 1
+                MultiplicationQuestion(
+                    multiplicand = MIN_TABLE,
+                    multiplier = MIN_MULTIPLIER
+                )
+            }
+        }
     }
 
     fun repeatQuestion() {
@@ -262,7 +274,7 @@ class MultiplicationViewModel(application: Application) : AndroidViewModel(appli
 
     fun nextQuestion() {
         cancelActiveOperations()
-        val next = generateGrade1Question(_uiState.value.question)
+        val next = getNextSequentialQuestion(_uiState.value.question)
         _uiState.update {
             it.copy(
                 question = next,
@@ -284,7 +296,6 @@ class MultiplicationViewModel(application: Application) : AndroidViewModel(appli
         if (isTtsReady && tts != null) {
             tts?.speak(spokenPrompt, TextToSpeech.QUEUE_FLUSH, null, UTTERANCE_QUESTION)
         } else {
-            // Fallback if TTS engine is unavailable on emulator/device
             flowJob = viewModelScope.launch {
                 delay(1500L)
                 startListeningWindow()
@@ -312,7 +323,6 @@ class MultiplicationViewModel(application: Application) : AndroidViewModel(appli
                 override fun onRmsChanged(rmsdB: Float) = Unit
 
                 override fun onBufferReceived(buffer: ByteArray?) {
-                    // Stream transient PCM frames into memory buffer only
                     if (buffer != null && buffer.isNotEmpty()) {
                         tempAudioBuffer.write(buffer)
                     }
@@ -355,7 +365,6 @@ class MultiplicationViewModel(application: Application) : AndroidViewModel(appli
 
         speechRecognizer?.startListening(recognizerIntent)
 
-        // Enforce a fixed 4.5-second listening window
         listeningTimeoutJob = viewModelScope.launch {
             delay(LISTENING_WINDOW_MS)
             if (_uiState.value.stage is PracticeStage.Listening) {
