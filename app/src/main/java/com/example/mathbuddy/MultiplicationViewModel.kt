@@ -245,7 +245,7 @@ class MultiplicationViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun generateGrade1Question(previous: MultiplicationQuestion? = null): MultiplicationQuestion {
+        fun generateGrade1Question(previous: MultiplicationQuestion? = null): MultiplicationQuestion {
         var candidate: MultiplicationQuestion
         do {
             val table = Random.nextInt(1, 6)       // Tables 1 to 5
@@ -254,6 +254,7 @@ class MultiplicationViewModel(application: Application) : AndroidViewModel(appli
         } while (candidate == previous)
         return candidate
     }
+
     fun repeatQuestion() {
         cancelActiveOperations()
         speakCurrentQuestion()
